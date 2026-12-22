@@ -21,16 +21,19 @@
       <div class="brand">
         <span class="brand-mark">3D</span>
         <div class="brand-text">
-          <span class="brand-title">解剖训练动作库</span>
+          <span class="brand-title" id="brand-title">解剖训练动作库</span>
           <span class="brand-sub" id="total-summary">5 大部位 · 24 个动作</span>
         </div>
       </div>
 
       <nav class="primary-tabs" id="primary-tabs" role="tablist" aria-label="训练部位分类"></nav>
 
-      <div class="search-box">
-        <span class="search-icon" aria-hidden="true">⌕</span>
-        <input id="search-input" type="search" placeholder="搜索动作或器械…" autocomplete="off" />
+      <div class="topbar-actions">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input id="search-input" type="search" placeholder="搜索动作或器械…" autocomplete="off" />
+        </div>
+        <button type="button" class="lang-toggle" id="lang-toggle" aria-label="Switch language">中 / EN</button>
       </div>
     </header>
 
@@ -53,7 +56,7 @@
           <div class="overlay-top-left">
             <span class="phase-badge" id="phase-badge">下拉 · 呼气</span>
           </div>
-          <span class="hint-tag">拖拽旋转 · 滚轮缩放</span>
+          <span class="hint-tag" id="hint-tag">拖拽旋转 · 滚轮缩放</span>
         </div>
 
         <div class="controls-row">
@@ -74,12 +77,12 @@
 
         <div class="controls-row">
           <div class="ctrl-group" role="group" aria-label="灯光预设">
-            <span class="ctrl-label">灯光</span>
+            <span class="ctrl-label" id="light-label">灯光</span>
             <button type="button" class="ctrl-btn active" data-light="sculpt">雕塑侧光</button>
             <button type="button" class="ctrl-btn" data-light="studio">柔光棚拍</button>
             <button type="button" class="ctrl-btn" data-light="flat">原版明亮</button>
           </div>
-          <span class="brand-sub">共用单个 muscles.glb（1.8MB）· 实时 IK 防脱手驱动</span>
+          <span class="brand-sub" id="footer-note">共用单个 muscles.glb（1.8MB）· 实时 IK 防脱手驱动</span>
         </div>
       </div>
 
@@ -98,12 +101,12 @@
           </div>
 
           <div>
-            <h2 class="section-title">起始准备</h2>
+            <h2 class="section-title" id="prep-heading">起始准备</h2>
             <ol class="prep-list" id="ex-prep"></ol>
           </div>
 
           <div>
-            <h2 class="section-title">动作行程</h2>
+            <h2 class="section-title" id="motion-heading">动作行程</h2>
 
             <div class="phase-card active" id="card-work">
               <div class="phase-heading">
@@ -127,7 +130,7 @@
         <div class="legend">
           <span class="legend-item"><i class="swatch" style="background:#c44f42"></i><span id="legend-primary">主发力</span></span>
           <span class="legend-item"><i class="swatch" style="background:#d99e95"></i><span id="legend-assist">协同</span></span>
-          <span class="legend-item"><i class="swatch" style="background:#c7cacf"></i>其他肌群</span>
+          <span class="legend-item"><i class="swatch" style="background:#c7cacf"></i><span id="legend-neutral">其他肌群</span></span>
         </div>
       </aside>
     </section>

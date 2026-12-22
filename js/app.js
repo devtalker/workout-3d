@@ -6,11 +6,21 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CATEGORIES, EXERCISES, EXERCISE_IDS } from './exercises.js';
 import { createEquipmentLibrary } from './equipment.js';
 import { solveJoint, getExerciseState } from './kinematics.js';
+import { UI_TEXT, EN_EXERCISES } from './i18n.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const smooth = (a, b, v) => THREE.MathUtils.smoothstep(v, a, b);
 
 // DOM
+const brandTitle = document.getElementById('brand-title');
+const langToggle = document.getElementById('lang-toggle');
+const hintTag = document.getElementById('hint-tag');
+const lightLabel = document.getElementById('light-label');
+const footerNote = document.getElementById('footer-note');
+const prepHeading = document.getElementById('prep-heading');
+const motionHeading = document.getElementById('motion-heading');
+const legendNeutral = document.getElementById('legend-neutral');
+
 const primaryTabsEl = document.getElementById('primary-tabs');
 const exerciseListEl = document.getElementById('exercise-list');
 const sidebarTitle = document.getElementById('sidebar-title');
@@ -44,12 +54,42 @@ const returnDesc = document.getElementById('return-desc');
 const legendPrimary = document.getElementById('legend-primary');
 const legendAssist = document.getElementById('legend-assist');
 
+let lang = localStorage.getItem('workout3d-lang') === 'en' ? 'en' : 'zh';
 let currentCategory = 'all';
 let searchQuery = '';
 let currentId = 'lat-pulldown';
 let currentView = 'back34';
 
-totalSummary.textContent = `5 大部位 · ${EXERCISE_IDS.length} 个动作`;
+function getExData(id) {
+  const base = EXERCISES[id];
+  if (lang === 'en' && EN_EXERCISES[id]) {
+    return { ...base, ...EN_EXERCISES[id] };
+  }
+  return base;
+}
+
+function applyStaticUIText() {
+  const t = UI_TEXT[lang];
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = t.pageTitle;
+  brandTitle.textContent = t.brandTitle;
+  totalSummary.textContent = t.summary(EXERCISE_IDS.length);
+  searchInput.placeholder = t.searchPlaceholder;
+  hintTag.textContent = t.hint;
+  lightLabel.textContent = t.lightLabel;
+  footerNote.textContent = t.footerNote;
+  prepHeading.textContent = t.prepHeading;
+  motionHeading.textContent = t.motionHeading;
+  legendNeutral.textContent = t.neutralMuscle;
+  btnToggle.textContent = playing ? t.pause : t.play;
+  langToggle.textContent = lang === 'zh' ? 'EN' : '中文';
+  viewButtons.forEach((b) => {
+    b.textContent = t.views[b.dataset.view] || b.textContent;
+  });
+  lightButtons.forEach((b) => {
+    b.textContent = t.lights[b.dataset.light] || b.textContent;
+  });
+}
 
 // ===== Three.js 场景与灯光 =====
 const scene = new THREE.Scene();
@@ -373,11 +413,11 @@ gltfLoader.load(
   },
   (xhr) => {
     if (xhr.total) {
-      loadingText.textContent = `正在加载 3D 解剖肌肉模型 (${Math.round((xhr.loaded / xhr.total) * 100)}%)…`;
+      loadingText.textContent = UI_TEXT[lang].loadingProgress(Math.round((xhr.loaded / xhr.total) * 100));
     }
   },
   (err) => {
-    loadingText.textContent = '模型加载失败：请通过本地 HTTP 服务打开本页面。';
+    loadingText.textContent = UI_TEXT[lang].loadingError;
     console.error(err);
   }
 );
@@ -447,13 +487,15 @@ function applyPose(p) {
 
 // ===== 导航渲染（一级部位 Tab + 二级动作列表） =====
 function renderPrimaryTabs() {
+  const t = UI_TEXT[lang];
   primaryTabsEl.innerHTML = CATEGORIES.map((cat) => {
     const count = cat.id === 'all'
       ? EXERCISE_IDS.length
       : EXERCISE_IDS.filter((id) => EXERCISES[id].category === cat.id).length;
     const active = cat.id === currentCategory ? 'active' : '';
+    const label = t.categories[cat.id] || cat.label;
     return `<button type="button" class="primary-tab ${active}" role="tab" data-category="${cat.id}" aria-selected="${cat.id === currentCategory}">
-      <span>${cat.label}</span>
+      <span>${label}</span>
       <span class="tab-count">${count}</span>
     </button>`;
   }).join('');
@@ -474,34 +516,39 @@ function renderPrimaryTabs() {
 function getFilteredIds() {
   const q = searchQuery.trim().toLowerCase();
   return EXERCISE_IDS.filter((id) => {
-    const ex = EXERCISES[id];
-    if (currentCategory !== 'all' && ex.category !== currentCategory) return false;
+    const zh = EXERCISES[id];
+    const ex = getExData(id);
+    if (currentCategory !== 'all' && zh.category !== currentCategory) return false;
     if (!q) return true;
     return (
+      zh.title.toLowerCase().includes(q) ||
+      zh.shortName.toLowerCase().includes(q) ||
+      zh.equipment.toLowerCase().includes(q) ||
+      zh.target.toLowerCase().includes(q) ||
       ex.title.toLowerCase().includes(q) ||
       ex.shortName.toLowerCase().includes(q) ||
       ex.equipment.toLowerCase().includes(q) ||
-      ex.target.toLowerCase().includes(q) ||
-      ex.categoryLabel.toLowerCase().includes(q)
+      ex.target.toLowerCase().includes(q)
     );
   });
 }
 
 function renderExerciseList() {
-  const catObj = CATEGORIES.find((c) => c.id === currentCategory);
+  const t = UI_TEXT[lang];
+  const catLabel = t.categories[currentCategory] || currentCategory;
   sidebarTitle.textContent = searchQuery.trim()
-    ? '搜索结果'
-    : (catObj?.id === 'all' ? '全部动作' : `${catObj?.label}动作`);
+    ? t.sidebarSearch
+    : (currentCategory === 'all' ? t.sidebarAll : t.sidebarCat(catLabel));
   const ids = getFilteredIds();
   sidebarCount.textContent = String(ids.length);
 
   if (!ids.length) {
-    exerciseListEl.innerHTML = `<div class="empty-state">未找到匹配的动作</div>`;
+    exerciseListEl.innerHTML = `<div class="empty-state">${t.empty}</div>`;
     return;
   }
 
   exerciseListEl.innerHTML = ids.map((id) => {
-    const ex = EXERCISES[id];
+    const ex = getExData(id);
     const active = id === currentId ? 'active' : '';
     return `<button type="button" class="exercise-item ${active}" data-exercise="${id}">
       <div class="item-top">
@@ -518,14 +565,14 @@ function renderExerciseList() {
 }
 
 function renderExerciseCopy(id) {
-  const cfg = EXERCISES[id];
+  const cfg = getExData(id);
   exCategoryBadge.textContent = cfg.categoryLabel;
   exEquipmentBadge.textContent = cfg.equipment;
   exTitle.textContent = cfg.title;
   exSets.textContent = cfg.sets;
   exRest.textContent = cfg.rest;
   exPrep.innerHTML = cfg.prep
-    .map((t, i) => `<li><span class="prep-num">${i + 1}</span><span>${t}</span></li>`)
+    .map((text, i) => `<li><span class="prep-num">${i + 1}</span><span>${text}</span></li>`)
     .join('');
   workTitle.textContent = cfg.workTitle;
   workDesc.textContent = cfg.workDesc;
@@ -564,7 +611,7 @@ let elapsed = 520;
 let lastNow = null;
 
 function updateUI(phaseName, p) {
-  const cfg = EXERCISES[currentId];
+  const cfg = getExData(currentId);
   scrub.value = Math.round(p * 1000);
   if (phaseName === 'work' || phaseName === 'hold-peak') {
     cardWork.classList.add('active');
@@ -620,13 +667,21 @@ function animate(now) {
 }
 
 // 事件绑定
+langToggle.addEventListener('click', () => {
+  lang = lang === 'zh' ? 'en' : 'zh';
+  localStorage.setItem('workout3d-lang', lang);
+  applyStaticUIText();
+  renderPrimaryTabs();
+  renderExerciseList();
+  renderExerciseCopy(currentId);
+});
 searchInput.addEventListener('input', () => {
   searchQuery = searchInput.value;
   renderExerciseList();
 });
 btnToggle.addEventListener('click', () => {
   playing = !playing;
-  btnToggle.textContent = playing ? '暂停' : '播放';
+  btnToggle.textContent = playing ? UI_TEXT[lang].pause : UI_TEXT[lang].play;
 });
 btnSpeed.addEventListener('click', () => {
   speedIdx = (speedIdx + 1) % speeds.length;
@@ -634,7 +689,7 @@ btnSpeed.addEventListener('click', () => {
 });
 scrub.addEventListener('input', () => {
   playing = false;
-  btnToggle.textContent = '播放';
+  btnToggle.textContent = UI_TEXT[lang].play;
   const p = Number(scrub.value) / 1000;
   elapsed = p * T_WORK;
   applyPose(p);
@@ -657,6 +712,7 @@ window.addEventListener('resize', () => {
 
 // 初始化
 applyLightPreset('sculpt');
+applyStaticUIText();
 renderPrimaryTabs();
 renderExerciseList();
 renderExerciseCopy(currentId);
