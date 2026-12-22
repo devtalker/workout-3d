@@ -16,6 +16,7 @@ const brandTitle = document.getElementById('brand-title');
 const langToggle = document.getElementById('lang-toggle');
 const hintTag = document.getElementById('hint-tag');
 const lightLabel = document.getElementById('light-label');
+const layerLabel = document.getElementById('layer-label');
 const footerNote = document.getElementById('footer-note');
 const prepHeading = document.getElementById('prep-heading');
 const motionHeading = document.getElementById('motion-heading');
@@ -39,6 +40,8 @@ const btnSpeed = document.getElementById('btn-speed');
 const scrub = document.getElementById('scrub');
 const viewButtons = document.querySelectorAll('[data-view]');
 const lightButtons = document.querySelectorAll('[data-light]');
+const layerButtons = document.querySelectorAll('[data-layer]');
+const btnXray = document.getElementById('btn-xray');
 
 const exCategoryBadge = document.getElementById('ex-category-badge');
 const exEquipmentBadge = document.getElementById('ex-equipment-badge');
@@ -59,6 +62,8 @@ let currentCategory = 'all';
 let searchQuery = '';
 let currentId = 'lat-pulldown';
 let currentView = 'back34';
+const activeLayers = new Set(['muscles']);
+let xrayOn = false;
 
 function getExData(id) {
   const base = EXERCISES[id];
@@ -77,6 +82,7 @@ function applyStaticUIText() {
   searchInput.placeholder = t.searchPlaceholder;
   hintTag.textContent = t.hint;
   lightLabel.textContent = t.lightLabel;
+  layerLabel.textContent = t.layerLabel;
   footerNote.textContent = t.footerNote;
   prepHeading.textContent = t.prepHeading;
   motionHeading.textContent = t.motionHeading;
@@ -89,6 +95,10 @@ function applyStaticUIText() {
   lightButtons.forEach((b) => {
     b.textContent = t.lights[b.dataset.light] || b.textContent;
   });
+  layerButtons.forEach((b) => {
+    b.textContent = t.layers[b.dataset.layer] || b.textContent;
+  });
+  if (btnXray) btnXray.textContent = t.xrayToggle;
 }
 
 // ===== Three.js 场景与灯光 =====
@@ -219,17 +229,57 @@ controls.addEventListener('start', () => {
 const equipmentLib = createEquipmentLibrary(scene);
 let activeEquipment = equipmentLib.show(EXERCISES[currentId].machineType);
 
-// ===== 加载 muscles.glb 并自动绑骨 =====
+// ===== 加载 muscles.glb + skeleton.glb，构建 22 根分节骨架（含腰椎/胸椎/锁骨肩胛） =====
 const primaryBaseColor = new THREE.Color('#d47c71');
 const primaryPeakColor = new THREE.Color('#b63e32');
 const assistColor = new THREE.Color('#d99e95');
 const neutralColor = new THREE.Color('#c9ccd1');
 const tendonColor = new THREE.Color('#e6dfd6');
+const boneColor = new THREE.Color('#efe9dc');
 
 let rig = null;
 let anatomyRoot = null;
 let muscleRecords = [];
 let primaryMats = [];
+let muscleGroup = null;
+let skeletonGroup = null;
+
+const layerGroups = {};
+let sharedJoints = null;
+let sharedSkeleton = null;
+
+function updateLayerUI() {
+  layerButtons.forEach((b) => {
+    b.classList.toggle('active', activeLayers.has(b.dataset.layer));
+  });
+  if (btnXray) btnXray.classList.toggle('active', xrayOn);
+
+  Object.entries(layerGroups).forEach(([key, grp]) => {
+    if (grp) grp.visible = activeLayers.has(key);
+  });
+
+  for (const rec of muscleRecords) {
+    if (xrayOn) {
+      rec.mat.transparent = true;
+      rec.mat.opacity = 0.36;
+      rec.mat.depthWrite = false;
+    } else {
+      rec.mat.transparent = false;
+      rec.mat.opacity = 1;
+      rec.mat.depthWrite = true;
+    }
+    rec.mat.needsUpdate = true;
+  }
+}
+
+function toggleLayer(key) {
+  if (activeLayers.has(key)) {
+    activeLayers.delete(key);
+  } else {
+    activeLayers.add(key);
+  }
+  updateLayerUI();
+}
 
 function applyMuscleHighlights(id) {
   const cfg = EXERCISES[id];
@@ -269,87 +319,78 @@ dracoLoader.setDecoderPath('./3d-assets/draco/');
 const gltfLoader = new GLTFLoader();
 gltfLoader.setDRACOLoader(dracoLoader);
 
-gltfLoader.load(
-  './3d-assets/muscles.glb',
-  (gltf) => {
-    const root = new THREE.Group();
-    root.add(gltf.scene);
-    scene.add(root);
-    anatomyRoot = root;
+const loadGLB = (url) => new Promise((resolve, reject) => {
+  gltfLoader.load(
+    url,
+    resolve,
+    (xhr) => {
+      if (url.includes('muscles') && xhr.total) {
+        loadingText.textContent = UI_TEXT[lang].loadingProgress(Math.round((xhr.loaded / xhr.total) * 100));
+      }
+    },
+    reject
+  );
+});
 
-    const meshes = [];
-    gltf.scene.traverse((o) => {
-      if (!o.isMesh) return;
-      const ud = Object.keys(o.userData).length ? o.userData : (o.parent?.userData || {});
-      const name = ud.zname || o.name || '';
-      const isTendon = ud.zmat === 'Tendon';
-      const mat = new THREE.MeshStandardMaterial({
-        color: isTendon ? tendonColor : neutralColor,
-        roughness: 0.42,
-        metalness: 0.05,
-      });
-      o.material = mat;
-      o.castShadow = true;
-      o.receiveShadow = true;
-      o.userData = { zname: name, zgroup: ud.zgroup || '' };
-      muscleRecords.push({ mesh: o, mat, name, isTendon });
-      meshes.push(o);
-    });
+const isArmRe = /brachii|brachialis|coracobrachialis|deltoid|anconeus|forearm|carpi|digitorum|pollicis|indicis|digiti minimi|palmar|pronator|supinator|brachioradialis|humerus|radius|ulna|carpal|metacarpal|pisiform|scaphoid|lunate|triquetr|trapezium|trapezoid|capitate|hamate|hand|phalanx|lumbrical|interosse/i;
+const isLegRe = /gluteus|tensor fasciae|iliotibial|femoris|vastus|sartorius|gracilis|adductor|semitendin|semimembran|pectineus|tibialis|fibular|gastrocnem|soleus|plantaris|popliteus|hallucis|digitorum|foot|calcane|achilles|tarsal|metatars|leg|thigh|knee|ankle|toe|femur|patella|tibia|fibula/i;
+const isClavicleRe = /clavicle|scapula/i;
 
-    const bones = [];
-    const joints = {};
-    const add = (key, pos) => {
-      const bone = new THREE.Bone();
-      bone.name = key;
-      bone.position.copy(pos);
-      root.add(bone);
-      joints[key] = { bone, rest: pos.clone(), index: bones.length };
-      bones.push(bone);
-    };
-    add('torso', V(0, 0, 0));
-    add('head', V(0, 1.47, -0.025));
-    for (const s of [-1, 1]) {
-      add(`arm${s}`, V(s * 0.17, 1.385, -0.03));
-      add(`forearm${s}`, V(s * 0.225, 1.10, -0.025));
-      add(`hand${s}`, V(s * 0.272, 0.856, 0.005));
-      add(`fingers${s}`, V(s * 0.289, 0.766, 0.02));
-      add(`tips${s}`, V(s * 0.295, 0.716, 0.022));
-      add(`thigh${s}`, V(s * 0.08, 0.85, -0.03));
-      add(`shin${s}`, V(s * 0.085, 0.43, -0.025));
-      add(`foot${s}`, V(s * 0.075, 0.075, -0.035));
-    }
-    root.position.set(0, 0, 0);
-    root.updateMatrixWorld(true);
-    const skeleton = new THREE.Skeleton(bones);
+function bindLayerMeshes(meshes, joints, skeleton, rigid) {
+  for (const mesh of meshes) {
+    const geo = mesh.geometry;
+    const pos = geo.attributes.position;
+    const indices = new Uint16Array(pos.count * 4);
+    const weights = new Float32Array(pos.count * 4);
+    geo.computeBoundingBox();
+    const center = geo.boundingBox.getCenter(V(0, 0, 0));
+    const fullName = `${mesh.userData.zname} ${mesh.userData.zgroup}`;
+    const arm = center.y > 0.60 && (isArmRe.test(fullName) || (/phalanx|lumbrical|interosse/i.test(fullName) && center.y > 0.60));
+    const leg = center.y < 0.95 && (isLegRe.test(fullName) || /phalanx|lumbrical|interosse/i.test(fullName));
+    const clav = isClavicleRe.test(fullName) && center.y > 1.2;
+    const chest = /pectoralis major|latissimus|teres major|teres minor|infraspinatus|supraspinatus|subscapularis/i.test(fullName);
 
-    // 完整涵盖跟腱（calcaneal/achilles）与手部肌群，杜绝任何肢体肌腱悬空脱体
-    const isArmRe = /brachii|brachialis|coracobrachialis|deltoid|anconeus|forearm|carpi|digitorum|pollicis|indicis|digiti minimi|palmar|pronator|supinator|brachioradialis|humerus|radius|ulna|hand|phalanx|lumbrical|interosse/i;
-    const isLegRe = /gluteus|tensor fasciae|iliotibial|femoris|vastus|sartorius|gracilis|adductor|semitendin|semimembran|pectineus|tibialis|fibular|gastrocnem|soleus|plantaris|popliteus|hallucis|digitorum|foot|calcane|achilles|tarsal|metatars|leg|thigh|knee|ankle|toe/i;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i);
+      const y = pos.getY(i);
+      const s = center.x < 0 ? -1 : 1;
+      let pairs = [['pelvis', 1]];
 
-    for (const mesh of meshes) {
-      const geo = mesh.geometry;
-      const pos = geo.attributes.position;
-      const indices = new Uint16Array(pos.count * 4);
-      const weights = new Float32Array(pos.count * 4);
-      geo.computeBoundingBox();
-      const center = geo.boundingBox.getCenter(V(0, 0, 0));
-      const fullName = `${mesh.userData.zname} ${mesh.userData.zgroup}`;
-      const arm = center.y > 0.60 && (isArmRe.test(fullName) || (/phalanx|lumbrical|interosse/i.test(fullName) && center.y > 0.60));
-      const leg = center.y < 0.95 && (isLegRe.test(fullName) || /phalanx|lumbrical|interosse/i.test(fullName));
-      const chest = /pectoralis major|latissimus|teres major|teres minor|infraspinatus|supraspinatus|subscapularis/i.test(fullName);
-
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
-        const y = pos.getY(i);
-        const s = center.x < 0 ? -1 : 1;
-        let pairs = [['torso', 1]];
+      if (rigid) {
+        // 骨骼刚体绑定：每块骨头 100% 跟所属段运动，绝不拉伸变形
+        if (/cranium|skull|mandible|maxilla|zygomatic|frontal|parietal|occipital|temporal|sphenoid|ethmoid|nasal|lacrimal|palatine|concha|vomer|hyoid|tooth|teeth|cervical/i.test(fullName) || center.y > 1.44) {
+          pairs = [['head', 1]];
+        } else if (clav) {
+          pairs = [[`clavicle${s}`, 1]];
+        } else if (arm) {
+          const seg = /humerus/i.test(fullName) ? 'arm'
+            : /radius|ulna/i.test(fullName) ? 'forearm'
+            : /phalanx/i.test(fullName) ? (center.y < 0.716 ? 'tips' : 'fingers')
+            : 'hand';
+          pairs = [[`${seg}${s}`, 1]];
+        } else if (leg) {
+          const seg = /femur|patella/i.test(fullName) ? 'thigh'
+            : /tibia|fibula/i.test(fullName) ? 'shin'
+            : 'foot';
+          pairs = [[`${seg}${s}`, 1]];
+        } else if (/lumbar|vertebra l/i.test(fullName)) {
+          pairs = [['lumbar', 1]];
+        } else if (/thoracic|vertebra t|rib|sternum|costal/i.test(fullName)) {
+          pairs = [['thoracic', 1]];
+        } else {
+          pairs = [['pelvis', 1]];
+        }
+      } else {
+        // 肌肉层平滑过渡权重
         if (y > 1.44 && center.y > 1.43) {
           const w = smooth(1.44, 1.51, y);
-          pairs = [['torso', 1 - w], ['head', w]];
+          pairs = [['thoracic', 1 - w], ['head', w]];
+        } else if (clav) {
+          pairs = [[`clavicle${s}`, 1]];
         } else if (arm) {
           if (y > 1.32) {
             const w = smooth(0.10, 0.205, Math.abs(x));
-            pairs = [['torso', 1 - w], [`arm${s}`, w]];
+            pairs = [[`clavicle${s}`, 1 - w], [`arm${s}`, w]];
           } else if (y > 0.92) {
             const w = 1 - smooth(1.06, 1.135, y);
             pairs = [[`arm${s}`, 1 - w], [`forearm${s}`, w]];
@@ -368,7 +409,7 @@ gltfLoader.load(
         } else if (leg) {
           if (y > 0.72) {
             const w = 1 - smooth(0.79, 0.93, y);
-            pairs = [['torso', 1 - w], [`thigh${s}`, w]];
+            pairs = [['pelvis', 1 - w], [`thigh${s}`, w]];
           } else if (y > 0.15) {
             const w = 1 - smooth(0.40, 0.47, y);
             pairs = [[`thigh${s}`, 1 - w], [`shin${s}`, w]];
@@ -377,26 +418,153 @@ gltfLoader.load(
             pairs = [[`shin${s}`, 1 - w], [`foot${s}`, w]];
           }
         } else if (chest) {
-          const w = smooth(0.105, 0.21, Math.abs(x)) * 0.85;
-          pairs = [['torso', 1 - w], [`arm${s}`, w]];
+          // 修复背阔肌下缘被腰背肌捅穿：在 y < 1.18 区域，表层肌群必须与里层竖脊肌/腰背筋膜共享相同的 pelvis -> lumbar -> thoracic 权重；
+          // 仅在腋下靠近肱骨止点（y > 1.18 且横向 |x| > 0.105）时才混合 arm 权重。
+          const isLat = /latissimus/i.test(fullName);
+          if (isLat && y < 1.18) {
+            if (y > 1.06) {
+              const w = smooth(1.06, 1.18, y);
+              pairs = [['lumbar', 1 - w], ['thoracic', w]];
+            } else if (y > 0.88) {
+              const w = smooth(0.88, 0.99, y);
+              pairs = [['pelvis', 1 - w], ['lumbar', w]];
+            } else {
+              pairs = [['pelvis', 1]];
+            }
+          } else {
+            const wArm = isLat
+              ? smooth(0.105, 0.21, Math.abs(x)) * smooth(1.18, 1.30, y) * 0.85
+              : smooth(0.105, 0.21, Math.abs(x)) * 0.85;
+            pairs = [['thoracic', 1 - wArm], [`arm${s}`, wArm]];
+          }
+        } else if (/trapezius|levator scapulae|rhomboid/i.test(fullName)) {
+          if (y < 1.14) {
+            const w = smooth(1.06, 1.18, y);
+            pairs = [['lumbar', 1 - w], ['thoracic', w]];
+          } else {
+            const w = smooth(0.05, 0.16, Math.abs(x)) * 0.72;
+            pairs = [['thoracic', 1 - w], [`clavicle${s}`, w]];
+          }
+        } else if (y > 1.06) {
+          const w = smooth(1.06, 1.18, y);
+          pairs = [['lumbar', 1 - w], ['thoracic', w]];
+        } else if (y > 0.88) {
+          const w = smooth(0.88, 0.99, y);
+          pairs = [['pelvis', 1 - w], ['lumbar', w]];
+        } else {
+          pairs = [['pelvis', 1]];
         }
-        pairs.forEach(([joint, weight], j) => {
-          indices[i * 4 + j] = joints[joint].index;
-          weights[i * 4 + j] = weight;
-        });
       }
 
-      geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
-      geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
-      const skinned = new THREE.SkinnedMesh(geo, mesh.material);
-      skinned.name = mesh.name;
-      skinned.castShadow = true;
-      skinned.receiveShadow = true;
-      skinned.frustumCulled = false;
-      skinned.bind(skeleton, new THREE.Matrix4());
-      mesh.parent.add(skinned);
-      mesh.removeFromParent();
+      pairs.forEach(([joint, weight], j) => {
+        indices[i * 4 + j] = joints[joint].index;
+        weights[i * 4 + j] = weight;
+      });
     }
+
+    geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
+    geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
+    const skinned = new THREE.SkinnedMesh(geo, mesh.material);
+    skinned.name = mesh.name;
+    skinned.castShadow = true;
+    skinned.receiveShadow = true;
+    skinned.frustumCulled = false;
+    skinned.bind(skeleton, new THREE.Matrix4());
+    mesh.parent.add(skinned);
+    mesh.removeFromParent();
+  }
+}
+
+Promise.all([
+  loadGLB('./3d-assets/muscles.glb'),
+  loadGLB('./3d-assets/skeleton.glb'),
+])
+  .then(([muscleGltf, skeletonGltf]) => {
+    const root = new THREE.Group();
+    muscleGroup = muscleGltf.scene;
+    skeletonGroup = skeletonGltf.scene;
+    root.add(muscleGroup);
+    root.add(skeletonGroup);
+    scene.add(root);
+    anatomyRoot = root;
+
+    const muscleMeshes = [];
+    muscleGroup.traverse((o) => {
+      if (!o.isMesh) return;
+      const ud = Object.keys(o.userData).length ? o.userData : (o.parent?.userData || {});
+      const name = ud.zname || o.name || '';
+      const isTendon = ud.zmat === 'Tendon';
+      const mat = new THREE.MeshStandardMaterial({
+        color: isTendon ? tendonColor : neutralColor,
+        roughness: 0.42,
+        metalness: 0.05,
+      });
+      o.material = mat;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.userData = { zname: name, zgroup: ud.zgroup || '' };
+      muscleRecords.push({ mesh: o, mat, name, isTendon });
+      muscleMeshes.push(o);
+    });
+
+    const skelMeshes = [];
+    const boneMat = new THREE.MeshStandardMaterial({
+      color: boneColor,
+      roughness: 0.46,
+      metalness: 0.04,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
+    });
+    skeletonGroup.renderOrder = 0;
+    muscleGroup.renderOrder = 1;
+    skeletonGroup.traverse((o) => {
+      if (!o.isMesh) return;
+      const ud = Object.keys(o.userData).length ? o.userData : (o.parent?.userData || {});
+      o.material = boneMat;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.userData = { zname: ud.zname || o.name || '', zgroup: ud.zgroup || '' };
+      skelMeshes.push(o);
+    });
+
+    // 22 根分节骨骼：骨盆 -> 腰椎 -> 胸椎 -> 左右锁骨/肩胛 + 颈头 + 左右四肢
+    const bones = [];
+    const joints = {};
+    const add = (key, pos) => {
+      const bone = new THREE.Bone();
+      bone.name = key;
+      bone.position.copy(pos);
+      root.add(bone);
+      joints[key] = { bone, rest: pos.clone(), index: bones.length };
+      bones.push(bone);
+    };
+    add('pelvis', V(0, 0.85, -0.03));
+    add('lumbar', V(0, 0.96, -0.04));
+    add('thoracic', V(0, 1.16, -0.04));
+    add('head', V(0, 1.47, -0.025));
+    for (const s of [-1, 1]) {
+      add(`clavicle${s}`, V(s * 0.04, 1.38, -0.01));
+      add(`arm${s}`, V(s * 0.17, 1.385, -0.03));
+      add(`forearm${s}`, V(s * 0.225, 1.10, -0.025));
+      add(`hand${s}`, V(s * 0.272, 0.856, 0.005));
+      add(`fingers${s}`, V(s * 0.289, 0.766, 0.02));
+      add(`tips${s}`, V(s * 0.295, 0.716, 0.022));
+      add(`thigh${s}`, V(s * 0.08, 0.85, -0.03));
+      add(`shin${s}`, V(s * 0.085, 0.43, -0.025));
+      add(`foot${s}`, V(s * 0.075, 0.075, -0.035));
+    }
+    root.position.set(0, 0, 0);
+    root.updateMatrixWorld(true);
+    const skeleton = new THREE.Skeleton(bones);
+
+    bindLayerMeshes(muscleMeshes, joints, skeleton, false);
+    bindLayerMeshes(skelMeshes, joints, skeleton, true);
+
+    sharedJoints = joints;
+    sharedSkeleton = skeleton;
+    layerGroups.muscles = muscleGroup;
+    layerGroups.skeleton = skeletonGroup;
 
     const dir = (a, b) => b.clone().sub(a).normalize();
     rig = {
@@ -408,19 +576,14 @@ gltfLoader.load(
       },
     };
 
+    updateLayerUI();
     loadingEl.classList.add('hidden');
     switchExercise(currentId, true);
-  },
-  (xhr) => {
-    if (xhr.total) {
-      loadingText.textContent = UI_TEXT[lang].loadingProgress(Math.round((xhr.loaded / xhr.total) * 100));
-    }
-  },
-  (err) => {
+  })
+  .catch((err) => {
     loadingText.textContent = UI_TEXT[lang].loadingError;
     console.error(err);
-  }
-);
+  });
 
 function applyPose(p) {
   if (!rig || !anatomyRoot) return;
@@ -437,6 +600,30 @@ function applyPose(p) {
   const local = (pt) => pt.clone().applyMatrix4(inv);
   const invRootQ = anatomyRoot.quaternion.clone().invert();
 
+  // ===== 分节脊柱累计屈伸（骨盆 -> 腰椎 -> 胸椎 -> 头部） =====
+  const lumbarQ = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), state.lumbarBend || 0);
+  const thoracicQ = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), state.thoracicBend || 0);
+
+  j.pelvis.bone.position.copy(j.pelvis.rest);
+  j.pelvis.bone.quaternion.identity();
+
+  j.lumbar.bone.position.copy(j.lumbar.rest);
+  j.lumbar.bone.quaternion.copy(lumbarQ);
+
+  const lumbarToThoracic = j.thoracic.rest.clone().sub(j.lumbar.rest).applyQuaternion(lumbarQ);
+  const thoracicPos = j.lumbar.rest.clone().add(lumbarToThoracic);
+  const spineQ = lumbarQ.clone().multiply(thoracicQ);
+  j.thoracic.bone.position.copy(thoracicPos);
+  j.thoracic.bone.quaternion.copy(spineQ);
+
+  const thoracicToHead = j.head.rest.clone().sub(j.thoracic.rest).applyQuaternion(spineQ);
+  j.head.bone.position.copy(thoracicPos).add(thoracicToHead);
+  j.head.bone.quaternion.copy(spineQ);
+
+  // ===== 左右锁骨/肩胛联动 + 四肢 IK =====
+  const clavY = state.clavicleY || 0;
+  const clavZ = state.clavicleZ || 0;
+
   for (const s of [-1, 1]) {
     const legState = state.legs[s];
     const hip = j[`thigh${s}`].rest;
@@ -449,8 +636,16 @@ function applyPose(p) {
     const worldFootQ = new THREE.Quaternion().setFromAxisAngle(V(1, 0, 0), legState.footAngle);
     j[`foot${s}`].bone.quaternion.copy(invRootQ).multiply(worldFootQ);
 
+    // 锁骨/肩胛骨随胸椎弯折 + 主动耸肩/沉肩/后缩偏移
+    const clavOffset = V(0, clavY, clavZ);
+    const clavRestOffset = j[`clavicle${s}`].rest.clone().sub(j.thoracic.rest).applyQuaternion(spineQ);
+    j[`clavicle${s}`].bone.position.copy(thoracicPos).add(clavRestOffset).add(clavOffset);
+    j[`clavicle${s}`].bone.quaternion.copy(spineQ);
+
+    const shoulderRestOffset = j[`arm${s}`].rest.clone().sub(j.thoracic.rest).applyQuaternion(spineQ);
+    const shoulder = thoracicPos.clone().add(shoulderRestOffset).add(clavOffset);
+
     const a = state.arms[s];
-    const shoulder = j[`arm${s}`].rest;
     const arm = a.elbow
       ? { joint: local(a.elbow), end: local(a.wrist) }
       : solveJoint(shoulder, local(a.wrist), local(a.pole), 0.29, 0.248);
@@ -701,6 +896,15 @@ viewButtons.forEach((btn) => {
 lightButtons.forEach((btn) => {
   btn.addEventListener('click', () => applyLightPreset(btn.dataset.light));
 });
+layerButtons.forEach((btn) => {
+  btn.addEventListener('click', () => toggleLayer(btn.dataset.layer));
+});
+if (btnXray) {
+  btnXray.addEventListener('click', () => {
+    xrayOn = !xrayOn;
+    updateLayerUI();
+  });
+}
 cardWork.addEventListener('click', () => { elapsed = 0; });
 cardReturn.addEventListener('click', () => { elapsed = T_WORK + T_HOLD_PEAK; });
 

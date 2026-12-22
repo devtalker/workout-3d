@@ -82,7 +82,15 @@
             <button type="button" class="ctrl-btn" data-light="studio">柔光棚拍</button>
             <button type="button" class="ctrl-btn" data-light="flat">原版明亮</button>
           </div>
-          <span class="brand-sub" id="footer-note">共用单个 muscles.glb（1.8MB）· 实时 IK 防脱手驱动</span>
+          <div class="ctrl-group" role="group" aria-label="图层切换">
+            <span class="ctrl-label" id="layer-label">图层</span>
+            <button type="button" class="ctrl-btn active" data-layer="muscles">肌肉</button>
+            <button type="button" class="ctrl-btn" data-layer="skeleton">骨骼</button>
+            <button type="button" class="ctrl-btn" id="btn-xray">透视</button>
+          </div>
+        </div>
+        <div class="controls-row" style="justify-content: flex-end;">
+          <span class="brand-sub" id="footer-note">肌肉 / 骨骼可自由叠加 · 22 骨分节 IK 驱动</span>
         </div>
       </div>
 

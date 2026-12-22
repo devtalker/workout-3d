@@ -32,6 +32,10 @@ export function getExerciseState(id, p) {
     lean: 0,
     gripCurl: -1.35,
     dbRotY: 0,
+    lumbarBend: 0,
+    thoracicBend: 0,
+    clavicleY: 0,
+    clavicleZ: 0,
   };
 
   for (const s of [-1, 1]) {
@@ -58,6 +62,9 @@ export function getExerciseState(id, p) {
     case 'bench-press': {
       state.hip = V(0, 0.56, 0.36);
       state.lean = -Math.PI / 2;
+      state.thoracicBend = -0.06;
+      state.clavicleY = -0.015;
+      state.clavicleZ = -0.022;
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.16, 0.08, 0.78), knee: V(s * 0.15, 0.49, 0.72), footAngle: 0, pole: V(s * 0.22, 0.85, 0.72) };
         state.arms[s] = { wrist: V(s * 0.33, 0.78 + 0.26 * p, -0.15), pole: V(s * 0.68, 0.62, 0.04), handDir: V(0, 1, 0) };
@@ -65,20 +72,23 @@ export function getExerciseState(id, p) {
       break;
     }
     case 'pushup': {
-      const pitch = 0.14 + 0.24 * p;
+      const pitch = 0.14 + 0.19 * p;
       state.lean = Math.PI / 2 - pitch;
       state.gripCurl = 0.0;
       const hipDist = 0.78;
       state.hip = V(0, 0.09 + Math.sin(pitch) * hipDist, -0.62 + Math.cos(pitch) * hipDist);
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.14, 0.085, -0.62), knee: null, footAngle: 1.25, pole: V(s * 0.14, -0.4, -0.25) };
-        state.arms[s] = { wrist: V(s * 0.31, 0.048, 0.48), pole: V(s * 0.66, 0.55, 0.22), handDir: V(0, 0, 1) };
+        state.arms[s] = { wrist: V(s * 0.31, 0.048, 0.44), pole: V(s * 0.66, 0.55, 0.22), handDir: V(0, 0, 1) };
       }
       break;
     }
     case 'incline-db-press': {
       state.hip = V(0, 0.52, 0.05);
       state.lean = -0.56;
+      state.thoracicBend = -0.05;
+      state.clavicleY = -0.014;
+      state.clavicleZ = -0.018;
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.16, 0.10, 0.52), knee: V(s * 0.16, 0.48, 0.42), footAngle: 0, pole: V(s * 0.18, 0.65, 0.48) };
         state.arms[s] = {
@@ -92,6 +102,8 @@ export function getExerciseState(id, p) {
     case 'db-fly': {
       state.hip = V(0, 0.56, 0.36);
       state.lean = -Math.PI / 2;
+      state.thoracicBend = -0.05;
+      state.clavicleZ = -0.020;
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.16, 0.08, 0.78), knee: V(s * 0.15, 0.49, 0.72), footAngle: 0, pole: V(s * 0.22, 0.85, 0.72) };
         const angle = THREE.MathUtils.lerp(0.18, 1.32, p);
@@ -108,6 +120,9 @@ export function getExerciseState(id, p) {
     // ---------- 背部 ----------
     case 'lat-pulldown': {
       state.lean = -0.07 - 0.05 * p;
+      state.thoracicBend = -0.06 * p;
+      state.clavicleY = -0.026 * p;
+      state.clavicleZ = -0.016 * p;
       for (const s of [-1, 1]) {
         const knee = state.hip.clone().add(V(s * 0.125, -0.01, Math.sqrt(0.421 ** 2 - 0.04 ** 2 - 0.02 ** 2)));
         state.legs[s] = { ankle: V(s * 0.125, 0.11, 0.39), knee, footAngle: 0, pole: V(s * 0.16, 0.68, 0.43) };
@@ -117,6 +132,8 @@ export function getExerciseState(id, p) {
     }
     case 'cable-row': {
       state.lean = -0.04 - 0.08 * p;
+      state.thoracicBend = -0.07 * p;
+      state.clavicleZ = -0.030 * p;
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.145, 0.22, 0.65), knee: V(s * 0.145, 0.56, 0.34), footAngle: -0.78, pole: V(s * 0.16, 0.78, 0.36) };
         state.arms[s] = { wrist: V(s * 0.19, 0.92, 0.18 + 0.26 * k), pole: V(s * 0.56, 0.92, -0.18), handDir: V(0, 0, 1) };
@@ -126,6 +143,9 @@ export function getExerciseState(id, p) {
     case 'barbell-row': {
       state.hip = V(0, 0.78, -0.14);
       state.lean = 0.88;
+      state.lumbarBend = 0.03;
+      state.thoracicBend = -0.07 * p;
+      state.clavicleZ = -0.028 * p;
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.145, 0.075, 0.02), knee: V(s * 0.145, 0.44, 0.08), footAngle: 0, pole: V(s * 0.16, 0.45, 0.45) };
         state.arms[s] = {
@@ -140,6 +160,9 @@ export function getExerciseState(id, p) {
       const lift = 0.40 * p;
       state.hip = V(0, 1.24 + lift, -0.04);
       state.lean = -0.06;
+      state.thoracicBend = -0.05 * p;
+      state.clavicleY = -0.028 * p;
+      state.clavicleZ = -0.018 * p;
       for (const s of [-1, 1]) {
         state.legs[s] = {
           ankle: V(s * 0.09, 0.52 + lift, -0.16),
@@ -229,9 +252,11 @@ export function getExerciseState(id, p) {
     }
     case 'barbell-shrug': {
       state.hip = V(0, 0.85, -0.03);
+      state.clavicleY = 0.052 * p;
+      state.clavicleZ = -0.01 * p;
       for (const s of [-1, 1]) {
         state.arms[s] = {
-          wrist: V(s * 0.24, 0.89 + 0.065 * p, 0.12),
+          wrist: V(s * 0.24, 0.89 + 0.052 * p, 0.12),
           pole: V(s * 0.36, 1.12, -0.15),
           handDir: V(0, -1, 0),
         };
@@ -243,6 +268,8 @@ export function getExerciseState(id, p) {
     case 'squat': {
       state.hip = V(0, 0.85 - 0.34 * k, -0.03 - 0.16 * k);
       state.lean = 0.12 + 0.32 * k;
+      state.lumbarBend = 0.04 * k;
+      state.thoracicBend = -0.04 * k;
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.18, 0.075, 0.02), knee: null, footAngle: 0, pole: V(s * 0.24, 0.48, 0.55) };
         const sy = state.hip.y + 0.535 * Math.cos(state.lean);
@@ -258,6 +285,8 @@ export function getExerciseState(id, p) {
     case 'rdl': {
       state.lean = 0.96 * k;
       state.hip = V(0, 0.85 - 0.06 * k, -0.03 - 0.22 * k);
+      state.lumbarBend = 0.03 * k;
+      state.thoracicBend = -0.05 * k;
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.145, 0.075, -0.02), knee: V(s * 0.145, 0.45, 0.02), footAngle: 0, pole: V(s * 0.16, 0.48, 0.45) };
         const sy = state.hip.y + 0.535 * Math.cos(state.lean);
@@ -302,11 +331,13 @@ export function getExerciseState(id, p) {
       const lift = 0.22 * p;
       const tilt = -Math.PI / 2 + 0.36 * p;
       state.lean = tilt;
+      state.lumbarBend = -0.12 * p;
+      state.thoracicBend = -0.08 * p;
       state.gripCurl = 0.0;
       state.hip = V(0, 0.14 + lift, 0.22);
       for (const s of [-1, 1]) {
         state.legs[s] = { ankle: V(s * 0.16, 0.075, 0.56), knee: V(s * 0.16, 0.45 + lift * 0.25, 0.46), footAngle: 0, pole: V(s * 0.18, 0.85, 0.52) };
-        state.arms[s] = { wrist: V(s * 0.28, 0.07, 0.26), pole: V(s * 0.42, 0.12, -0.10), handDir: V(0, 0, 1) };
+        state.arms[s] = { wrist: V(s * 0.26, 0.07, -0.02), pole: V(s * 0.42, 0.12, -0.10), handDir: V(0, 0, 1) };
       }
       break;
     }
