@@ -42,6 +42,7 @@ const viewButtons = document.querySelectorAll('[data-view]');
 const lightButtons = document.querySelectorAll('[data-light]');
 const layerButtons = document.querySelectorAll('[data-layer]');
 const btnXray = document.getElementById('btn-xray');
+const btnIsolate = document.getElementById('btn-isolate');
 
 const exCategoryBadge = document.getElementById('ex-category-badge');
 const exEquipmentBadge = document.getElementById('ex-equipment-badge');
@@ -64,6 +65,7 @@ let currentId = 'lat-pulldown';
 let currentView = 'back34';
 const activeLayers = new Set(['muscles']);
 let xrayOn = false;
+let isolateMuscles = false;
 
 function getExData(id) {
   const base = EXERCISES[id];
@@ -99,6 +101,7 @@ function applyStaticUIText() {
     b.textContent = t.layers[b.dataset.layer] || b.textContent;
   });
   if (btnXray) btnXray.textContent = t.xrayToggle;
+  if (btnIsolate) btnIsolate.textContent = t.isolateToggle;
 }
 
 // ===== Three.js 场景与灯光 =====
@@ -253,12 +256,14 @@ function updateLayerUI() {
     b.classList.toggle('active', activeLayers.has(b.dataset.layer));
   });
   if (btnXray) btnXray.classList.toggle('active', xrayOn);
+  if (btnIsolate) btnIsolate.classList.toggle('active', isolateMuscles);
 
   Object.entries(layerGroups).forEach(([key, grp]) => {
     if (grp) grp.visible = activeLayers.has(key);
   });
 
   for (const rec of muscleRecords) {
+    rec.mesh.visible = !isolateMuscles || Boolean(rec.isActive);
     if (xrayOn) {
       rec.mat.transparent = true;
       rec.mat.opacity = 0.36;
@@ -286,6 +291,7 @@ function applyMuscleHighlights(id) {
   primaryMats = [];
   for (const rec of muscleRecords) {
     if (cfg.primaryRe.test(rec.name)) {
+      rec.isActive = true;
       rec.mat.color.copy(primaryBaseColor);
       rec.mat.roughness = 0.34;
       rec.mat.metalness = 0.06;
@@ -293,24 +299,28 @@ function applyMuscleHighlights(id) {
       rec.mat.emissiveIntensity = 0.03;
       primaryMats.push(rec.mat);
     } else if (cfg.assistRe.test(rec.name)) {
+      rec.isActive = true;
       rec.mat.color.copy(assistColor);
       rec.mat.roughness = 0.40;
       rec.mat.metalness = 0.05;
       rec.mat.emissive.set('#000000');
       rec.mat.emissiveIntensity = 0;
     } else if (rec.isTendon) {
+      rec.isActive = false;
       rec.mat.color.copy(tendonColor);
       rec.mat.roughness = 0.54;
       rec.mat.metalness = 0.02;
       rec.mat.emissive.set('#000000');
       rec.mat.emissiveIntensity = 0;
     } else {
+      rec.isActive = false;
       rec.mat.color.copy(neutralColor);
       rec.mat.roughness = 0.42;
       rec.mat.metalness = 0.05;
       rec.mat.emissive.set('#000000');
       rec.mat.emissiveIntensity = 0;
     }
+    rec.mesh.visible = !isolateMuscles || rec.isActive;
   }
 }
 
@@ -337,6 +347,7 @@ const isLegRe = /gluteus|tensor fasciae|iliotibial|femoris|vastus|sartorius|grac
 const isClavicleRe = /clavicle|scapula/i;
 
 function bindLayerMeshes(meshes, joints, skeleton, rigid) {
+  const replaced = new Map();
   for (const mesh of meshes) {
     const geo = mesh.geometry;
     const pos = geo.attributes.position;
@@ -472,7 +483,9 @@ function bindLayerMeshes(meshes, joints, skeleton, rigid) {
     skinned.bind(skeleton, new THREE.Matrix4());
     mesh.parent.add(skinned);
     mesh.removeFromParent();
+    replaced.set(mesh, skinned);
   }
+  return replaced;
 }
 
 Promise.all([
@@ -558,8 +571,11 @@ Promise.all([
     root.updateMatrixWorld(true);
     const skeleton = new THREE.Skeleton(bones);
 
-    bindLayerMeshes(muscleMeshes, joints, skeleton, false);
+    const muscleMap = bindLayerMeshes(muscleMeshes, joints, skeleton, false);
     bindLayerMeshes(skelMeshes, joints, skeleton, true);
+    for (const rec of muscleRecords) {
+      if (muscleMap.has(rec.mesh)) rec.mesh = muscleMap.get(rec.mesh);
+    }
 
     sharedJoints = joints;
     sharedSkeleton = skeleton;
@@ -902,6 +918,12 @@ layerButtons.forEach((btn) => {
 if (btnXray) {
   btnXray.addEventListener('click', () => {
     xrayOn = !xrayOn;
+    updateLayerUI();
+  });
+}
+if (btnIsolate) {
+  btnIsolate.addEventListener('click', () => {
+    isolateMuscles = !isolateMuscles;
     updateLayerUI();
   });
 }
